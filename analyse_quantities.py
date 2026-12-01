@@ -1,6 +1,14 @@
 import numpy as np
 from scipy import stats
 
+"""
+Quantities tracked across coarse-graining steps: probability of silence,
+variance and autocorrelation of the coarse-grained variables.
+
+Inputs are the outputs of cg_funcs.find_coarsed_variables: per step, an
+activity matrix of shape (N_k, T).
+"""
+
 
 def silence_proba(data):
     """
@@ -11,7 +19,7 @@ def silence_proba(data):
     T is the length of the time series, and N is the number 
     of new variables obtained at step k.
     --------------------------------------
-    Return: Real value.
+    Return: (mean, SEM) of the fraction of zero bins across the N variables.
     """
     P = np.zeros(len(data))
     for i in range(len(data)):
@@ -24,8 +32,8 @@ def compute_variance(data):
     Calculate the variance of all clusters at each coarse graining 
     step k.
     --------------------------------------
-    Inputs: Non-normalized coarse-grained variables matrix in shape (T, N)
-    where T is the length of the time series, and N is the number 
+    Inputs: Non-normalized coarse-grained variables matrix in shape (N_k, T)
+    where T is the length of the time series, and N_k is the number 
     of new variables obtained at step k.
     --------------------------------------
     Return: Variance array of all steps.
@@ -38,6 +46,16 @@ def compute_variance(data):
 
 
 def acrl(x,t):
+   """
+   Normalized autocorrelation of a 1D signal.
+   --------------------------------------
+   Inputs: signal x (T,), iterable of lags t.
+   --------------------------------------
+   Return: array of autocorrelation values, one per lag. At lag tau, the
+   product is averaged over the T - tau overlapping samples and divided by
+   the variance. A constant signal returns zeros.
+   """
+    
    xs = x - np.mean(x)
    nrm = np.sqrt(np.mean(xs**2)*np.mean(xs**2))
    tot = len(x)
