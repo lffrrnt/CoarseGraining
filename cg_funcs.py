@@ -1,6 +1,16 @@
 import numpy as np
-import scipy
-from scipy import stats
+from scipy import linalg, stats
+
+"""
+Coarse-graining functions.
+
+Implementation of the RG-inspired coarse-graining procedure of
+Meshulam et al., "Coarse graining, fixed points, and scaling in a large
+population of neurons", Phys. Rev. Lett. 123, 178103 (2019), as used in
+Topal et al., "Scaling signatures of near-critical dynamics in large-scale
+electrophysiology of resting human brain", Communications Biology (2026).
+
+"""
 
 def normalize(data):
     """
@@ -16,7 +26,7 @@ def normalize(data):
     indices = {}
     for i in range(data.shape[0]):
         indices[i] = np.nonzero(data[i,:])[0]
-    norm_data = data.copy()
+    norm_data = data.astype(float)
     for i in range(data.shape[0]):
         norm_data[i,indices[i]] = data[i,indices[i]] / np.mean(data[i,indices[i]]) 
     return norm_data
@@ -24,8 +34,8 @@ def normalize(data):
 
 def sort_correlations(matrix):
     """
-    This function sorts the pairwise correlations by excluding
-    the upper triangle and the diagonal of the correlation matrix.
+    Return the index pairs (i, j), i < j (upper triangle, diagonal
+    excluded), sorted by increasing absolute correlation |C_ij|.
     -------------------------------------
     Inputs: Correlation matrix (N, N)
     -------------------------------------
@@ -34,7 +44,7 @@ def sort_correlations(matrix):
     sorted_corr_indices = []
     sorted_indices = np.unravel_index(np.argsort(np.abs(matrix), axis=None), matrix.shape)
     for i, j in zip(sorted_indices[0], sorted_indices[1]):
-        if (i < j) & (i != j): 
+        if (i < j): 
             sorted_corr_indices.append((i,j))
     return np.array(sorted_corr_indices)
 
@@ -63,7 +73,6 @@ def coarse_graining_step(data, corr):
     """
     x = data.copy()
     NK = int(x.shape[0]/2)
-    #x_ = np.zeros((NK, x.shape[1]))
     x_ = []
     original_indices = np.zeros((NK, 2))
     corr[np.where(np.isnan(corr)==True)] = 0
@@ -71,7 +80,6 @@ def coarse_graining_step(data, corr):
     for i in range(NK):
         max_corr = sorted_pairs[-1]
         original_indices[i] = max_corr
-        #x_[i,:] = x[max_corr[0],:] + x[max_corr[1],:]
         x_.append(x[max_corr[0],:] + x[max_corr[1],:])
         sorted_pairs = np.delete(sorted_pairs, (np.where(sorted_pairs == max_corr[0])[0]), axis=0)
         sorted_pairs = np.delete(sorted_pairs, (np.where(sorted_pairs == max_corr[1])[0]), axis=0)
@@ -99,6 +107,14 @@ def find_coarsed_variables(new_variables, k, normalization=True):
 #Functions to find the in-cluster-indices through coarse-graining and eigenspectrum of their covariance matrices
 
 def find_in_cluster_indices(indices, k):
+    """
+    Trace every cluster back to the original variables.
+    --------------------------------------
+    Inputs: cluster_indices from find_coarsed_variables, number of steps k.
+    --------------------------------------
+    Return: {step: {cluster: array of original variable indices}}.
+    Clusters at step s contain 2**(s+1) original variables.
+    """
     cluster_list = {}
     cluster_list[0] = dict(enumerate(indices[0]))
     for c in range(k-1):
@@ -109,12 +125,15 @@ def find_in_cluster_indices(indices, k):
     return cluster_list
 
 def covariance_in_clusters(in_cluster_indices, data):
+    """
+    Covariance matrix of the original variables within each cluster.
+    """
     cluster_data = {}
     for i in in_cluster_indices.keys():
         temp = []
         for j in in_cluster_indices[i]:
             temp.append(data[:, int(j)])
-            cluster_data[i] = temp
+        cluster_data[i] = temp
     cov_clusters = {}
     for i in cluster_data.keys():
         cov_clusters[i] = np.cov(cluster_data[i])
@@ -122,12 +141,22 @@ def covariance_in_clusters(in_cluster_indices, data):
     return cov_clusters
 
 def find_mean_eigenvalues(cov_matrices):
+    """
+    Mean eigenspectrum of the within-cluster covariance matrices, for each
+    cluster size.
+    --------------------------------------
+    Inputs: {cluster size: {cluster: covariance matrix}}.
+    --------------------------------------
+    Return: ({size: mean eigenvalues}, {size: SEM across clusters}).
+    Eigenvalues are in ASCENDING order: reverse them ([::-1]) for
+    eigenvalue-vs-rank plots and fits.
+    """
+    
     mean_eigvals = {}
     mean_eigvals_sem = {}
     for i in cov_matrices.keys():
         temp = []
         for j in cov_matrices[i].keys():
-            #temp.append(np.linalg.eig(cov_matrices[i][j])[0])
             temp.append(scipy.linalg.eigh(cov_matrices[i][j], eigvals_only=True))
         mean_eigvals[i] = np.array(temp).mean(axis=0)
         mean_eigvals_sem[i] = stats.sem(np.array(temp), axis=0)
